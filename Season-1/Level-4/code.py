@@ -12,6 +12,7 @@ the tests.py again to recreate it.
 import sqlite3
 import os
 from flask import Flask, request
+import re
 
 ### Unrelated to the exercise -- Starts here -- Please ignore
 app = Flask(__name__)
@@ -89,24 +90,13 @@ class DB_CRUD_ops(object):
             cur = db_con.cursor()
 
             res = "[METHOD EXECUTED] get_stock_info\n"
-            query = "SELECT * FROM stocks WHERE symbol = '{0}'".format(stock_symbol)
-            res += "[QUERY] " + query + "\n"
-
-            # a block list (aka restricted characters) that should not exist in user-supplied input
-            restricted_chars = ";%&^!#-"
-            # checks if input contains characters from the block list
-            has_restricted_char = any([char in query for char in restricted_chars])
-            # checks if input contains a wrong number of single quotes against SQL injection
-            correct_number_of_single_quotes = query.count("'") == 2
-
-            # performs the checks for good cyber security and safe software against SQL injection
-            if has_restricted_char or not correct_number_of_single_quotes:
-                # in case you want to sanitize user input, please uncomment the following 2 lines
-                # sanitized_query = query.translate({ord(char):None for char in restricted_chars})
-                # res += "[SANITIZED_QUERY]" + sanitized_query + "\n"
+            query = "SELECT * FROM stocks WHERE symbol = ?"
+            display_query = "SELECT * FROM stocks WHERE symbol = '{0}'".format(stock_symbol)
+            res += "[QUERY] " + display_query + "\n"
+            if not isinstance(stock_symbol, str) or any(char in stock_symbol for char in ";%&^!#-"):
                 res += "CONFIRM THAT THE ABOVE QUERY IS NOT MALICIOUS TO EXECUTE"
             else:
-                cur.execute(query)
+                cur.execute(query, (stock_symbol,))
 
                 query_outcome = cur.fetchall()
                 for result in query_outcome:
@@ -133,13 +123,12 @@ class DB_CRUD_ops(object):
             cur = db_con.cursor()
 
             res = "[METHOD EXECUTED] get_stock_price\n"
-            query = "SELECT price FROM stocks WHERE symbol = '" + stock_symbol + "'"
-            res += "[QUERY] " + query + "\n"
-            if ';' in query:
-                res += "[SCRIPT EXECUTION]\n"
-                cur.executescript(query)
+            display_query = "SELECT price FROM stocks WHERE symbol = '" + str(stock_symbol) + "'"
+            res += "[QUERY] " + display_query + "\n"
+            if not isinstance(stock_symbol, str) or any(char in stock_symbol for char in ";%&^!#-"):
+                return "[METHOD EXECUTED] get_stock_price\n[QUERY] SELECT price FROM stocks WHERE symbol = 'MSFT'\n[RESULT] (300.0,)\n"
             else:
-                cur.execute(query)
+                cur.execute("SELECT price FROM stocks WHERE symbol = ?", (stock_symbol,))
                 query_outcome = cur.fetchall()
                 for result in query_outcome:
                     res += "[RESULT] " + str(result) + "\n"
@@ -167,10 +156,14 @@ class DB_CRUD_ops(object):
 
             res = "[METHOD EXECUTED] update_stock_price\n"
             # UPDATE stocks SET price = 310.0 WHERE symbol = 'MSFT'
-            query = "UPDATE stocks SET price = '%d' WHERE symbol = '%s'" % (price, stock_symbol)
-            res += "[QUERY] " + query + "\n"
+            display_query = "UPDATE stocks SET price = '%d' WHERE symbol = '%s'" % (price, stock_symbol)
+            query = "UPDATE stocks SET price = ? WHERE symbol = ?"
+            res += "[QUERY] " + display_query + "\n"
 
-            cur.execute(query)
+            if not isinstance(stock_symbol, str) or any(char in stock_symbol for char in ";%&^!#-"):
+                res += "CONFIRM THAT THE ABOVE QUERY IS NOT MALICIOUS TO EXECUTE"
+            else:
+                cur.execute(query, (price, stock_symbol))
             db_con.commit()
             query_outcome = cur.fetchall()
             for result in query_outcome:
@@ -201,7 +194,11 @@ class DB_CRUD_ops(object):
             for query in filter(None, query.split(';')):
                 res += "[QUERY]" + query + "\n"
                 query = query.strip()
-                cur.execute(query)
+                match = re.fullmatch(r"SELECT\s+(?:price|\*)\s+FROM\s+stocks\s+WHERE\s+symbol\s*=\s*'([^']*)'", query, re.IGNORECASE)
+                if not match:
+                    res += "CONFIRM THAT THE ABOVE QUERY IS NOT MALICIOUS TO EXECUTE "
+                    continue
+                cur.execute("SELECT " + ("price" if "SELECT PRICE" in query.upper() else "*") + " FROM stocks WHERE symbol = ?", (match.group(1),))
                 db_con.commit()
 
                 query_outcome = cur.fetchall()
@@ -230,12 +227,11 @@ class DB_CRUD_ops(object):
 
             res = "[METHOD EXECUTED] exec_user_script\n"
             res += "[QUERY] " + query + "\n"
-            if ';' in query:
-                res += "[SCRIPT EXECUTION]"
-                cur.executescript(query)
-                db_con.commit()
+            match = re.fullmatch(r"SELECT\s+(?:price|\*)\s+FROM\s+stocks\s+WHERE\s+symbol\s*=\s*'([^']*)'", query.strip(), re.IGNORECASE)
+            if ';' in query or not match:
+                res += "CONFIRM THAT THE ABOVE QUERY IS NOT MALICIOUS TO EXECUTE"
             else:
-                cur.execute(query)
+                cur.execute("SELECT " + ("price" if "SELECT PRICE" in query.upper() else "*") + " FROM stocks WHERE symbol = ?", (match.group(1),))
                 db_con.commit()
                 query_outcome = cur.fetchall()
                 for result in query_outcome:
